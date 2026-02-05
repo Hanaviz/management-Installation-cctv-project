@@ -91,11 +91,10 @@ const commandHandler = {
             let responseMsg = '';
             if (status === 'accepted') {
                 responseMsg = `✅ *KONFIRMASI BERHASIL*\n\nAnda telah menyetujui Proyek ID: *${projectId}*.\n`;
-                if (result.project_status_updated) {
-                    responseMsg += `Status proyek sekarang: *In Progress*.\n\nSelamat bekerja! Gunakan */progress* untuk mulai kirim dokumentasi.`;
-                } else {
-                    responseMsg += `Selamat bekerja! Gunakan */progress* untuk mulai kirim dokumentasi.`;
-                }
+                
+                const deadlineText = result.survey_date ? `\n⏳ *Batas Waktu Survei:* ${result.survey_date}` : '';
+                
+                responseMsg += `\n📌 *LANGKAH SELANJUTNYA:*${deadlineText}\nSilakan lakukan *Survei Lapangan* terlebih dahulu untuk memastikan kesiapan lokasi.\n\nKetik */survey* untuk mulai mengirim foto situasi dan catatan teknis lapangan.`;
             } else {
                 responseMsg = `❌ *PENOLAKAN BERHASIL*\n\nAnda telah menolak Proyek ID: *${projectId}*.\nAdmin akan segera meninjau dan menugaskan teknisi lain.`;
             }

@@ -1,0 +1,77 @@
+services:
+  # Laravel App
+  app:
+    build:
+      context: ./management-installation-cctv-project
+      dockerfile: Dockerfile
+      args:
+        user: laravel
+        uid: 1000
+    image: cctv-management-app
+    container_name: cctv-app
+    restart: unless-stopped
+    working_dir: /var/www
+    volumes:
+      - ./management-installation-cctv-project:/var/www
+    networks:
+      - cctv-network
+
+  # Nginx
+  webserver:
+    image: nginx:alpine
+    container_name: cctv-webserver
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - ./management-installation-cctv-project:/var/www
+      - ./management-installation-cctv-project/docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+    networks:
+      - cctv-network
+
+  # Database
+  db:
+    image: mysql:8.0
+    container_name: cctv-db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: management_installation_cctv_project
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_PASSWORD: root
+      MYSQL_USER: laravel
+    ports:
+      - "33066:3306"
+    volumes:
+      - cctv-db-data:/var/lib/mysql
+    networks:
+      - cctv-network
+
+  # WhatsApp Bot
+  bot:
+    build:
+      context: ./whatsapp-bot
+      dockerfile: Dockerfile
+    image: cctv-whatsapp-bot
+    container_name: cctv-bot
+    restart: unless-stopped
+    environment:
+      - WHATSAPP_BOT_TOKEN=pam_techno_secret_token_2024
+      - PORT=3000
+      - LARAVEL_API_URL=http://webserver
+    volumes:
+      - ./whatsapp-bot:/app
+      - cctv-bot-auth:/app/auth_info
+    depends_on:
+      - app
+    networks:
+      - cctv-network
+
+networks:
+  cctv-network:
+    driver: bridge
+
+volumes:
+  cctv-db-data:
+    driver: local
+  cctv-bot-auth:
+    driver: local
