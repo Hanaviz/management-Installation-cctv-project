@@ -27,6 +27,9 @@ const kendalaFlow = {
             case 'KENDALA_INPUT_SOLUTION':
                 await kendalaFlow.handleInputSolution(client, jid, phone, text);
                 break;
+            case 'KENDALA_CHOOSE_BUFFER':
+                await kendalaFlow.handleChooseBuffer(client, jid, phone, text);
+                break;
             case 'KENDALA_UPLOAD_PHOTO':
                 await kendalaFlow.handleUploadPhoto(client, jid, phone, text);
                 break;
@@ -132,8 +135,69 @@ const kendalaFlow = {
         const solution = (input === 'tidak ada' || input === '-') ? null : text;
         
         sessionService.updateData(phone, { solution: solution });
+        
+        // Cek apakah ada foto di buffer
+        try {
+            const buffer = await reportService.getBuffer(phone);
+            if (buffer && buffer.count > 0) {
+                sessionService.setState(phone, 'KENDALA_CHOOSE_BUFFER');
+                let msg = `📸 *Ditemukan ${buffer.count} foto di buffer pelaporan!*\n\n`;
+                msg += `Apakah Anda ingin menyertakan foto-foto tersebut sebagai bukti kendala?\n\n`;
+                msg += `1. ✅ *Ya, sertakan semua*\n`;
+                msg += `2. ❌ *Tidak, saya akan kirim foto baru*\n`;
+                msg += `3. ⏭️ *Lewati upload foto*\n\n`;
+                msg += `Balas dengan angka 1, 2, atau 3.`;
+                return client.sendMessage(jid, msg, { sendSeen: false });
+            }
+        } catch (error) {
+            console.error('Error checking buffer for kendala:', error);
+        }
+
         sessionService.setState(phone, 'KENDALA_UPLOAD_PHOTO');
         await client.sendMessage(jid, 'Bisa kirimkan *Foto Bukti Kendala*? (Kirim foto atau balas *SELESAI* jika tidak ada foto).', { sendSeen: false });
+    },
+
+    handleChooseBuffer: async (client, jid, phone, text) => {
+        const choice = text.trim();
+
+        if (choice === '1') {
+            // Ya, gunakan buffer
+            try {
+                const buffer = await reportService.getBuffer(phone);
+                const session = sessionService.getSession(phone);
+                const currentPhotos = session.data.photos || [];
+                
+                // Pindahkan dari buffer ke photos session
+                buffer.photos.forEach(p => {
+                    currentPhotos.push({
+                        mimetype: p.mimetype,
+                        data: p.data,
+                        filename: p.filename,
+                        caption: p.caption
+                    });
+                });
+
+                sessionService.updateData(phone, { photos: currentPhotos });
+                await client.sendMessage(jid, `✅ ${buffer.count} foto buffer telah ditambahkan.`, { sendSeen: false });
+                
+                sessionService.setState(phone, 'KENDALA_UPLOAD_PHOTO');
+                await client.sendMessage(jid, 'Apakah ada *Foto Tambahan* lainnya? (Kirim foto atau balas *SELESAI* untuk kirim laporan).', { sendSeen: false });
+            } catch (error) {
+                console.error('Error adding buffer to kendala:', error);
+                await client.sendMessage(jid, '❌ Gagal memproses buffer. Silakan kirim foto secara manual.', { sendSeen: false });
+                sessionService.setState(phone, 'KENDALA_UPLOAD_PHOTO');
+                await client.sendMessage(jid, 'Kirim foto bukti kendala atau balas *SELESAI*.', { sendSeen: false });
+            }
+        } else if (choice === '2') {
+            // Tidak, kirim baru
+            sessionService.setState(phone, 'KENDALA_UPLOAD_PHOTO');
+            await client.sendMessage(jid, 'Sip, silakan kirimkan *Foto Bukti Kendala* yang baru:', { sendSeen: false });
+        } else if (choice === '3') {
+            // Lewati upload
+            await kendalaFlow.submitIssue(client, jid, phone);
+        } else {
+            return client.sendMessage(jid, 'Pilihan tidak valid. Balas dengan angka 1, 2, atau 3.', { sendSeen: false });
+        }
     },
 
     handleUploadPhoto: async (client, jid, phone, text) => {
@@ -156,7 +220,7 @@ const kendalaFlow = {
                 priority: session.data.priority,
                 description: session.data.description,
                 solution: session.data.solution,
-                photo: session.data.photos.length > 0 ? session.data.photos[0].data : null 
+                photos: session.data.photos // Kirim array foto
             };
 
             const result = await reportService.submitIssue(data);
@@ -164,6 +228,14 @@ const kendalaFlow = {
             let priorityText = { 'high': '🔴 TINGGI', 'medium': '🟡 MEDIUM', 'low': '🟢 RENDAH' }[session.data.priority];
             
             await client.sendMessage(jid, `✅ *Berhasil!* Kendala [${priorityText}] telah dilaporkan.\nNomor Tiket: ${result.issue_id}\n\nAdmin akan segera mengecek laporan Anda.`, { sendSeen: false });
+            
+            // Clear buffer setelah sukses
+            try {
+                await reportService.clearBuffer(phone);
+            } catch (e) {
+                console.error('Failed to clear buffer after kendala:', e);
+            }
+
             sessionService.resetSession(phone);
         } catch (error) {
             console.error('Error submitting issue:', error);

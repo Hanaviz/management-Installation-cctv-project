@@ -74,36 +74,37 @@ const commandHandler = {
     */
 
     handleProjectConfirmation: async (client, message, jid, phone) => {
-        const text = message.body.toUpperCase();
+        const text = message.body.toUpperCase().trim();
         const parts = text.split(' ');
         
         if (parts.length < 2) return;
 
         const action = parts[0]; // SETUJU atau TOLAK
         const projectId = parts[1];
-        const status = action === 'SETUJU' ? 'accepted' : 'rejected';
 
-        try {
-            await client.sendMessage(jid, `Sedang memproses konfirmasi Anda untuk Proyek ID: *${projectId}*... ⏳`, { sendSeen: false });
-            
-            const result = await reportService.confirmProject(phone, projectId, status);
-            
-            let responseMsg = '';
-            if (status === 'accepted') {
-                responseMsg = `✅ *KONFIRMASI BERHASIL*\n\nAnda telah menyetujui Proyek ID: *${projectId}*.\n`;
+        if (action === 'SETUJU') {
+            try {
+                await client.sendMessage(jid, `Sedang memproses konfirmasi Anda untuk Proyek ID: *${projectId}*... ⏳`, { sendSeen: false });
                 
+                const result = await reportService.confirmProject(phone, projectId, 'accepted');
+                
+                let responseMsg = `✅ *KONFIRMASI BERHASIL*\n\nAnda telah menyetujui Proyek ID: *${projectId}*.\n`;
                 const deadlineText = result.survey_date ? `\n⏳ *Batas Waktu Survei:* ${result.survey_date}` : '';
-                
                 responseMsg += `\n📌 *LANGKAH SELANJUTNYA:*${deadlineText}\nSilakan lakukan *Survei Lapangan* terlebih dahulu untuk memastikan kesiapan lokasi.\n\nKetik */survey* untuk mulai mengirim foto situasi dan catatan teknis lapangan.`;
-            } else {
-                responseMsg = `❌ *PENOLAKAN BERHASIL*\n\nAnda telah menolak Proyek ID: *${projectId}*.\nAdmin akan segera meninjau dan menugaskan teknisi lain.`;
-            }
 
-            await client.sendMessage(jid, responseMsg, { sendSeen: false });
-        } catch (error) {
-            console.error('Error in Project Confirmation:', error);
-            const errorMsg = error.response?.data?.message || 'Terjadi kesalahan saat memproses konfirmasi.';
-            await client.sendMessage(jid, `❌ *Konfirmasi Gagal:* ${errorMsg}`, { sendSeen: false });
+                await client.sendMessage(jid, responseMsg, { sendSeen: false });
+            } catch (error) {
+                console.error('Error in Project Acceptance:', error);
+                const errorMsg = error.response?.data?.message || 'Terjadi kesalahan saat memproses konfirmasi.';
+                await client.sendMessage(jid, `❌ *Konfirmasi Gagal:* ${errorMsg}`, { sendSeen: false });
+            }
+        } 
+        else if (action === 'TOLAK') {
+            // Masuk ke alur penolakan (State Machine)
+            sessionService.updateData(phone, { project_id: projectId });
+            sessionService.setState(phone, 'REJECTION_WAIT_REASON');
+            
+            await client.sendMessage(jid, `Anda memilih untuk menolak Proyek ID: *${projectId}*.\n\nKenapa Anda menolak penugasan ini? 📝\n\nSilakan ketik alasan penolakan (contoh: Lokasi terlalu jauh, Sedang ada kerjaan lain).\n\n_Balas dengan ketik *-* atau *Lanjut* untuk mengosongkan alasan._`, { sendSeen: false });
         }
     },
 

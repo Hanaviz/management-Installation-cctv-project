@@ -80,12 +80,13 @@ const reportService = {
     /**
      * Konfirmasi penerimaan/penolakan proyek via Bot
      */
-    confirmProject: async (phone, projectId, status) => {
+    confirmProject: async (phone, projectId, status, reason = null) => {
         try {
             const response = await api.post(config.endpoints.confirmProject, {
                 phone,
                 project_id: projectId,
-                status
+                status,
+                rejection_reason: reason
             });
             return response.data;
         } catch (error) {

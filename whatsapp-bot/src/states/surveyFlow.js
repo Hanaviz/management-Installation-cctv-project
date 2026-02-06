@@ -16,6 +16,9 @@ const surveyFlow = {
             case 'SURVEY_WAIT_PHOTO_CAPTION':
                 await surveyFlow.handlePhotoCaption(client, jid, phone, text);
                 break;
+            case 'SURVEY_CHOOSE_BUFFER':
+                await surveyFlow.handleChooseBuffer(client, jid, phone, text);
+                break;
             case 'SURVEY_WAITING_NOTES':
                 await surveyFlow.handleNotesInput(client, jid, phone, text, session);
                 break;
@@ -45,9 +48,43 @@ const surveyFlow = {
             project_id: projectId,
             project_name: project.name
         });
-        sessionService.setState(phone, 'SURVEY_UPLOADING_PHOTOS');
 
-        await client.sendMessage(jid, `Anda memilih proyek: *${project.name}*\n\n📸 *TAHAP 1: Dokumentasi Survei*\nSilakan kirimkan foto-foto situasi lokasi pemasangan (Bisa lebih dari satu).\n\nKetik *SELESAI* jika sudah cukup mengirim foto.`, { sendSeen: false });
+        try {
+            const bufferData = await reportService.getBuffer(phone);
+            if (bufferData.count > 0) {
+                sessionService.setState(phone, 'SURVEY_CHOOSE_BUFFER');
+                sessionService.updateData(phone, { buffered_photos: bufferData.photos });
+                await client.sendMessage(jid, `📸 *Ditemukan ${bufferData.count} foto tersimpan* yang Anda kirim sebelumnya.\n\nApakah Anda ingin menyertakan foto-foto ini ke dalam laporan survei? Balas *YA* atau *TIDAK*.`, { sendSeen: false });
+            } else {
+                sessionService.setState(phone, 'SURVEY_UPLOADING_PHOTOS');
+                await client.sendMessage(jid, `Anda memilih proyek: *${project.name}*\n\n📸 *TAHAP 1: Dokumentasi Survei*\nSilakan kirimkan foto-foto situasi lokasi pemasangan.\n\nKetik *SELESAI* jika sudah cukup.`, { sendSeen: false });
+            }
+        } catch (error) {
+            console.error('Error checking buffer for survey:', error);
+            sessionService.setState(phone, 'SURVEY_UPLOADING_PHOTOS');
+            await client.sendMessage(jid, `Anda memilih proyek: *${project.name}*\n\n📸 *TAHAP 1: Dokumentasi Survei*\nSilakan kirimkan foto-foto situasi lokasi pemasangan.\n\nKetik *SELESAI* jika sudah cukup.`, { sendSeen: false });
+        }
+    },
+
+    handleChooseBuffer: async (client, jid, phone, text) => {
+        const input = (text || '').toUpperCase();
+        const session = sessionService.getSession(phone);
+        
+        if (input === 'YA') {
+            const bufferedPhotos = session.data.buffered_photos || [];
+            const currentPhotos = session.data.photos || [];
+            
+            const combinedPhotos = [...currentPhotos, ...bufferedPhotos];
+            sessionService.updateData(phone, { photos: combinedPhotos });
+            
+            sessionService.setState(phone, 'SURVEY_UPLOADING_PHOTOS');
+            await client.sendMessage(jid, `✅ ${bufferedPhotos.length} foto dimasukkan. Jika ada foto *tambahan*, silakan kirim sekarang. Jika sudah cukup, balas dengan ketik *SELESAI*.`, { sendSeen: false });
+        } else if (input === 'TIDAK') {
+            sessionService.setState(phone, 'SURVEY_UPLOADING_PHOTOS');
+            await client.sendMessage(jid, 'Baik, foto tersimpan diabaikan.\n\nSilakan *Kirim Foto Dokumentasi* baru satu per satu. Jika sudah selesai, balas dengan ketik *SELESAI*.', { sendSeen: false });
+        } else {
+            await client.sendMessage(jid, 'Pilihan tidak valid. Balas *YA* untuk menggunakan foto tersimpan, atau *TIDAK* untuk kirim foto baru.', { sendSeen: false });
+        }
     },
 
     handlePhotoUpload: async (client, message, jid, phone, session) => {
@@ -125,6 +162,13 @@ const surveyFlow = {
                 await client.sendMessage(jid, `✅ *SURVEI BERHASIL DICATAT*\n\nLaporan survei untuk proyek *${session.data.project_name}* telah dibuat.\n\nAdmin akan meninjau hasil survei Anda. Terima kasih! 🦾`, { sendSeen: false });
             }
             
+            // Clear Buffer setelah sukses
+            try {
+                await reportService.clearBuffer(phone);
+            } catch (clearError) {
+                console.error('Gagal clear buffer setelah survey:', clearError);
+            }
+
             sessionService.resetSession(phone);
         } catch (error) {
             console.error('Error submitting survey:', error);
